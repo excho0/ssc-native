@@ -15,7 +15,24 @@
       };
     in {
       packages.${system} = { default = native; inherit probe; };
-      checks.${system} = { inherit native probe; };
+      checks.${system} = {
+        inherit native probe;
+        transport = let
+          ssc = import ./nix/pipewire.nix {
+            inherit pkgs;
+            src = self.outPath;
+            device = "02:00:00:00:00:01";
+            useUHQ2 = true;
+            adaptiveUHQ2 = true;
+          };
+        in pkgs.runCommandCC "ssc-pipewire-check" {} ''
+          $CC -DSPA_AUDIO_MAX_CHANNELS=128u -o check ${./tests/pipewire.c} \
+            -I${pkgs.pipewire.src}/spa/plugins/bluez5 \
+            -I${pkgs.pipewire.dev}/include/spa-0.2 -ldl
+          timeout 60 ./check ${ssc.package}/lib/spa-0.2/bluez5/libspa-codec-bluez5-ssc.so
+          touch "$out"
+        '';
+      };
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [ cargo rustc rustfmt clippy qemu coreutils ];
         SSC_PROBE = "${probe}/bin/ssc-probe";

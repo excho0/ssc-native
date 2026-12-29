@@ -47,4 +47,4 @@ pub const ALTERNATE: [[u8; 22]; 11] = [
         45, 30, 25, 10,
     ],
 ];
-pub use crate::mode::CURVES;
+pub use super::super::mode::CURVES;

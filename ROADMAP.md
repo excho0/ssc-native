@@ -14,7 +14,8 @@ The goal is reliable SSC playback on Linux. We verify the encoder, Bluetooth tra
 ## [v0.2 · PipeWire integration](https://github.com/excho0/ssc-native/milestone/2)
 
 - [x] Package both native helpers and the [opt-in PipeWire integration](nix/pipewire.nix) from a single source tree.
-- [ ] [Negotiate UHQ2 separately](https://github.com/excho0/ssc-native/issues/3) and validate sample format, packet timing and available transport capacity.
+- [x] [Negotiate UHQ2 separately](https://github.com/excho0/ssc-native/issues/3) and validate sample format, packet timing and available transport capacity.
+- [x] [Exercise the plugin](tests/pipewire.c) with synthetic PCM, short buffers, simulated congestion and repeated initialization.
 - [ ] [Test fallback and reconnects](https://github.com/excho0/ssc-native/issues/4) with a simulated transport and an explicit device allowlist.
 
 **Exit criteria** include rejecting incompatible configurations before sending audio, preserving other devices and recovering the previous profile after failure.
@@ -29,6 +30,7 @@ The goal is reliable SSC playback on Linux. We verify the encoder, Bluetooth tra
 
 ## [v1.0 · Stable Linux release](https://github.com/excho0/ssc-native/milestone/4)
 
+- [x] Document [NixOS activation, diagnostics, observed device behavior and rollback](NIXOS.md).
 - [ ] [Package and document](https://github.com/excho0/ssc-native/issues/7) installation, diagnostics, supported hardware and rollback.
 - [ ] [Define the stable interface](https://github.com/excho0/ssc-native/issues/8) and review release checks and distribution terms.
 

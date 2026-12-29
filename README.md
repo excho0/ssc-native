@@ -1,7 +1,7 @@
 # SSC Native
 
 [![Native Rust](https://github.com/excho0/ssc-native/actions/workflows/native.yml/badge.svg)](https://github.com/excho0/ssc-native/actions/workflows/native.yml)
-[Roadmap](ROADMAP.md) · [Milestones](https://github.com/excho0/ssc-native/milestones) · [Research](RESEARCH.md)
+[NixOS setup and rollback](NIXOS.md) · [Roadmap](ROADMAP.md) · [Milestones](https://github.com/excho0/ssc-native/milestones) · [Research](RESEARCH.md)
 
 An independent Rust implementation of the SSC audio encoder for Linux. Both native helpers run without QEMU, a vendor library, a phone or a network connection. The optional comparison tools use an ARM64 reference process.
 
@@ -14,19 +14,27 @@ An independent Rust implementation of the SSC audio encoder for Linux. Both nati
 
 The [optional integration](nix/pipewire.nix) builds both Rust helpers together and patches the OpenSSC PipeWire package. It targets PipeWire 1.6.5. The standalone helpers do not change system settings. Keep your device address in your own host configuration.
 
-In a NixOS module, pass a pinned checkout of this repository as `src` (for example, a flake input with `flake = false`). Replace the example device address with your Bluetooth address.
+This example pins the revision used for the [hardware checks](NIXOS.md#validation-scope). Replace the sample address in your local host configuration. See the [installation and diagnostics guide](NIXOS.md).
 
 ```nix
-{ pkgs, inputs, ... }:
+{ pkgs, ... }:
 let
-  src = inputs.ssc-native.outPath;
+  src = builtins.fetchTarball {
+    url = "https://codeload.github.com/excho0/ssc-native/tar.gz/55af7c8b975f4ba5d81ba7a865f2d2c60b98d09d";
+    sha256 = "sha256-AxGv2j96QBAurb+nOjLZLr40hqdfwzAC3bfNojn0/NA=";
+  };
   ssc = import (src + "/nix/pipewire.nix") {
     inherit pkgs src;
-    device = "00:11:22:33:44:55";
+    device = "02:00:00:00:00:01";
     useUHQ2 = false;
     adaptiveUHQ2 = false;
   };
 in {
+  hardware.bluetooth.enable = true;
+  security.rtkit.enable = true;
+  services.pipewire.enable = true;
+  services.pipewire.pulse.enable = true;
+  services.pipewire.wireplumber.enable = true;
   services.pipewire.package = ssc.package;
   services.pipewire.wireplumber.package = pkgs.wireplumber.override { pipewire = ssc.package; };
   systemd.user.services.pipewire.environment = ssc.environment;
@@ -88,7 +96,7 @@ cargo test --locked
 nix flake check
 ```
 
-The library in `src/lib.rs` is dependency-free, uses `no_std`, and forbids unsafe code. The Nix checks build both the host program and the Rust ARM64 probe. Neither build uses vendor files.
+The library in `src/lib.rs` is dependency-free, uses `no_std`, and forbids unsafe code. The Nix checks build the host program and Rust ARM64 probe, then exercise the PipeWire plugin with simulated queue feedback. No vendor files are needed.
 
 ## Compare with a local reference
 

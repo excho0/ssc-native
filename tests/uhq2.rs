@@ -53,8 +53,13 @@ fn run(args: &[&str], data: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(data).unwrap();
-    child.wait_with_output().unwrap()
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        let sender = scope.spawn(move || stdin.write_all(data));
+        let result = child.wait_with_output().unwrap();
+        sender.join().unwrap().unwrap();
+        result
+    })
 }
 const PIPE: [&str; 4] = ["96000", "2", "24", "584000"];
 #[test]
@@ -89,4 +94,86 @@ fn rejects_wrong_profile_and_partial_frames() {
         assert_eq!(out.stdout, [0; 4]);
     }
     assert!(!run(&["--raw"], &[0; 6911]).status.success());
+}
+
+#[test]
+fn adaptive_queue_hysteresis() {
+    let mut policy = Adaptive::default();
+    for interrupted in [u32::MAX, 672, 2687] {
+        for _ in 0..11 {
+            assert_eq!(policy.observe(2688), 584000);
+        }
+        assert_eq!(policy.observe(interrupted), 584000);
+    }
+    for _ in 0..12 {
+        policy.observe(2688);
+    }
+    assert_eq!(policy.rate(), 291000);
+    for _ in 0..12 {
+        policy.observe(1368);
+    }
+    assert_eq!(policy.rate(), 152000);
+    for _ in 0..111 {
+        assert_eq!(policy.observe(186), 152000);
+    }
+    assert_eq!(policy.observe(u32::MAX), 152000);
+    for _ in 0..111 {
+        assert_eq!(policy.observe(0), 152000);
+    }
+    assert_eq!(policy.observe(0), 291000);
+    for _ in 0..111 {
+        assert_eq!(policy.observe(342), 291000);
+    }
+    assert_eq!(policy.observe(342), 584000);
+}
+
+#[test]
+fn mixed_rate_reference_and_sequence_wrap() {
+    // Framed checksum from a single continuous ARM64 session, including ready status.
+    let mut encoder = Encoder::default();
+    let mut seed = 17u32;
+    let mut hash = 0xcbf29ce484222325u64;
+    let mut feed = |b: u8| hash = (hash ^ u64::from(b)).wrapping_mul(1099511628211);
+    for _ in 0..4 {
+        feed(0);
+    }
+    let mut out = [0; PACKET_BYTES];
+    let mut policy = Adaptive::default();
+    for i in 0..544 {
+        let mut pcm = core::array::from_fn(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as i32) >> [24, 18, 8, 15][i / 16 % 4]
+        });
+        let pos = i % 272;
+        let rate = policy.observe(if (8..32).contains(&pos) { 3000 } else { 0 });
+        let (size, tag) = match pos {
+            0..=18 | 255..=271 => (660, 3),
+            19..=30 | 143..=254 => (330, 0),
+            _ => (174, 6),
+        };
+        let n = encoder.encode_at(&mut pcm, rate, &mut out).unwrap();
+        assert_eq!(n, size);
+        assert_eq!(out[3] & 31, tag);
+        assert_eq!((out[1] << 4) | (out[2] >> 4), i as u8);
+        for b in (n as u32)
+            .to_le_bytes()
+            .into_iter()
+            .chain(out[..n].iter().copied())
+        {
+            feed(b);
+        }
+    }
+    assert_eq!(hash, 0x901fb91be6a1e7da);
+}
+
+#[test]
+fn adaptive_pipe_requires_queue_word() {
+    let args = ["96000", "2", "24", "adaptive"];
+    let mut data = (PAIRS as u32).to_le_bytes().to_vec();
+    data.extend(3000u32.to_le_bytes());
+    data.extend([0; PAIRS * 8]);
+    assert!(!run(&args, &data[..data.len() - 1]).status.success());
+    let result = run(&args, &data.repeat(24));
+    assert!(result.status.success());
+    assert_eq!(result.stdout.len(), 4 + 11 * 664 + 12 * 334 + 178);
 }

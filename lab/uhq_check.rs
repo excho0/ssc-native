@@ -2,6 +2,13 @@
 use super::{Command, Read, Result, Stdio, Write, paths, random, sample, stereo};
 use ssc_native::uhq2::*;
 pub fn check() -> Result<()> {
+    for (rate, size) in [(584000, 660), (291000, 330), (152000, 174)] {
+        check_rate(rate, size)?;
+    }
+    Ok(())
+}
+fn check_rate(rate: u32, size: usize) -> Result<()> {
+    println!("UHQ2 at {rate} bps");
     let (lib, dir) = paths()?;
     let mut mismatches = 0;
     let mut total = 0;
@@ -24,7 +31,7 @@ pub fn check() -> Result<()> {
             .arg(format!("LD_LIBRARY_PATH={}", dir.join("shims").display()))
             .arg(dir.join("aarch64/ssc_blob_helper"))
             .arg(&lib)
-            .args(["96000", "2", "24", "584000"])
+            .args(["96000", "2", "24", &rate.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -119,14 +126,16 @@ pub fn check() -> Result<()> {
             }
             tx.write_all(&data)?;
             rx.read_exact(&mut word)?;
-            if u32::from_le_bytes(word) as usize != PACKET_BYTES {
+            if u32::from_le_bytes(word) as usize != size {
                 return Err("bad frame size".into());
             }
             let mut expected = [0; PACKET_BYTES];
             let mut actual = [0; PACKET_BYTES];
-            rx.read_exact(&mut expected)?;
-            enc.encode(&mut pcm, &mut actual)
+            rx.read_exact(&mut expected[..size])?;
+            let written = enc
+                .encode_at(&mut pcm, rate, &mut actual)
                 .map_err(|e| format!("{name} frame {i}: {e:?}"))?;
+            assert_eq!(written, size);
             headers.insert((expected[2] >> 2 & 3, expected[3] >> 5));
             if let Some(pos) = expected.iter().zip(actual).position(|(a, b)| *a != b) {
                 if failed == 0 {

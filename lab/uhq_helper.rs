@@ -5,12 +5,21 @@ use std::io::{self, Read, Write};
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let raw = args == ["--raw"];
-    if !raw && args != ["96000", "2", "24", "584000"] {
+    let adaptive = args == ["96000", "2", "24", "adaptive"];
+    let fixed = if raw || adaptive || args == ["96000", "2", "24", "584000"] {
+        BITRATE
+    } else if args == ["96000", "2", "24", "291000"] {
+        291000
+    } else if args == ["96000", "2", "24", "152000"] {
+        152000
+    } else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "expected --raw or 96000 2 24 584000",
+            "expected --raw or 96000 2 24 {584000|291000|152000|adaptive}",
         ));
-    }
+    };
+    let mut policy = Adaptive::default();
+    let mut rate = fixed;
     let mut encoder = Encoder::default();
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
@@ -41,18 +50,31 @@ fn main() -> io::Result<()> {
                     "expected 864 stereo pairs",
                 ));
             }
+            if adaptive {
+                let mut queue = [0; 4];
+                input.read_exact(&mut queue)?;
+                let queued = u32::from_le_bytes(queue);
+                let next = policy.observe(queued);
+                if next != rate {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "SSC UHQ2 {rate} -> {next} bps, queued {queued} bytes"
+                    );
+                }
+                rate = next;
+            }
             input.read_exact(&mut bytes)?;
         }
         let mut pcm = core::array::from_fn(|i| {
             i32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
         });
-        encoder
-            .encode(&mut pcm, &mut packet)
+        let len = encoder
+            .encode_at(&mut pcm, rate, &mut packet)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("UHQ2: {e:?}")))?;
         if !raw {
-            output.write_all(&(PACKET_BYTES as u32).to_le_bytes())?;
+            output.write_all(&(len as u32).to_le_bytes())?;
         }
-        output.write_all(&packet)?;
+        output.write_all(&packet[..len])?;
         output.flush()?;
     }
 }

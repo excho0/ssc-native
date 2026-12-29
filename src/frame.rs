@@ -12,7 +12,12 @@ use super::{
 /// standard modes, then rounds the payload down to an even byte count.
 pub fn payload_bytes(rate: u32) -> Option<usize> {
     if mode::UHQ {
-        return (rate == 584000).then_some(656);
+        return match rate {
+            584000 => Some(656),
+            291000 => Some(326),
+            152000 => Some(170),
+            _ => None,
+        };
     }
     let rate = match rate {
         88000 | 96000 | 128000 | 192000 | 229000 | 256000 | 328000 => rate,
@@ -100,7 +105,7 @@ impl PrefixState {
         let bytes = payload_bytes(prior.rate).ok_or(Error::InvalidSymbol)?;
         if writer.buf.len() != bytes
             || writer.tell() != 1
-            || omitted > 3
+            || omitted > if mode::UHQ { 4 } else { 3 }
             || prior.previous_coded > 22
         {
             return Err(Error::InvalidSymbol);
@@ -138,7 +143,9 @@ impl PrefixState {
         let header = header::stereo_header(prior.rate, prior.sequence, &upper)
             .ok_or(Error::InvalidSymbol)?;
         // UHQ2 signals the omitted band count in bits 2 and 3.
-        let end = if mode::UHQ {
+        let end = if mode::UHQ && prior.rate == 152000 {
+            18
+        } else if mode::UHQ {
             22 - ((header[2] >> 2) & 3) as usize
         } else {
             end
@@ -171,8 +178,13 @@ impl PrefixState {
             &mut residual,
             &mut self.delayed_distortion,
         )?;
-        let resolution =
-            Decision::analyze(&normalized[0], short, prior.rate > 229000, bytes).encode(writer)?;
+        let resolution = Decision::analyze(
+            &normalized[0],
+            short,
+            mode::UHQ || prior.rate > 229000,
+            bytes,
+        )
+        .encode(writer)?;
         if writer.tell() + 4 <= budget_bits {
             let spread = if short || bytes < 20 {
                 2

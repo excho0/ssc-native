@@ -1,4 +1,4 @@
-//! Experimental 96 kHz, 584 kbps SSC encoder. Offline use only.
+//! Experimental 96 kHz, stereo SSC encoder.
 #![allow(
     clippy::duplicate_mod,
     reason = "Each DSP module binds to different band geometry and mode-specific state through super"
@@ -29,9 +29,7 @@ mod frontend {
     }
     impl Frontend {
         pub fn process(&mut self, pcm: &mut [i32; 1728], rate: u32) -> Option<i32> {
-            if rate != super::BITRATE {
-                return None;
-            }
+            super::frame::payload_bytes(rate)?;
             let mut filtered = [0; 1728];
             // The 96 kHz analysis uses the same narrow filter as the 88 kbps mode.
             biquad(pcm, &mut filtered, &taps(88000), &mut self.history)?;
@@ -41,11 +39,11 @@ mod frontend {
             let gain = if above(0xf0a4) {
                 31564
             } else if above(0xeb85) {
-                31233
+                if rate == 152000 { 31314 } else { 31233 }
             } else if above(0xe666) {
-                30964
+                if rate == 152000 { 31084 } else { 30964 }
             } else if above(0xcccc) {
-                30814
+                if rate == 152000 { 30864 } else { 30814 }
             } else {
                 30164
             };
@@ -74,6 +72,15 @@ pub const PACKET_BYTES: usize = 660;
 #[derive(Default)]
 pub struct Encoder(codec::Codec);
 impl Encoder {
+    /// Encode one frame without resetting stream history when the bitrate changes.
+    pub fn encode_at(
+        &mut self,
+        pcm: &mut [i32; PAIRS * 2],
+        rate: u32,
+        out: &mut [u8],
+    ) -> entropy::Result<usize> {
+        self.0.encode(pcm, rate, out)
+    }
     /// Consume 864 interleaved signed 24-bit stereo pairs, one 9 ms packet.
     /// The limiter may change the input. Use one encoder per stream.
     pub fn encode(
@@ -105,11 +112,56 @@ mod header {
         Some((3, 0))
     }
     pub fn stereo_header(rate: u32, seq: u8, &(group, bin): &(u8, u8)) -> Option<[u8; 4]> {
-        (rate == super::BITRATE).then_some([
+        let tag = match rate {
+            584000 => 3,
+            291000 => 0,
+            152000 => 6,
+            _ => return None,
+        };
+        let (group, bin) = if rate == 152000 { (0, 7) } else { (group, bin) };
+        Some([
             0xff,
             0xe0 | (seq >> 4),
             (seq << 4) | (group << 2) | 1,
-            (bin << 5) | 3,
+            (bin << 5) | tag,
         ])
+    }
+}
+
+/// Queue feedback for 9 ms UHQ2 packets. This policy is independent of DSP history.
+#[derive(Default)]
+pub struct Adaptive {
+    level: usize,
+    congested: u8,
+    clear: u8,
+}
+
+impl Adaptive {
+    pub fn rate(&self) -> u32 {
+        [BITRATE, 291_000, 152_000][self.level]
+    }
+
+    /// Observe the previous transport queue in bytes. Missing readings interrupt both runs.
+    pub fn observe(&mut self, queued: u32) -> u32 {
+        let packet = [672, 342, 186][self.level]; // includes 12 RTP bytes
+        if queued != u32::MAX && queued >= 4 * packet && self.level < 2 {
+            self.clear = 0;
+            self.congested += 1;
+            if self.congested == 12 {
+                self.level += 1;
+                self.congested = 0;
+            }
+        } else if queued <= packet && self.level > 0 {
+            self.congested = 0;
+            self.clear += 1;
+            if self.clear == 112 {
+                self.level -= 1;
+                self.clear = 0;
+            }
+        } else {
+            self.congested = 0;
+            self.clear = 0;
+        }
+        self.rate()
     }
 }

@@ -8,7 +8,7 @@ An independent Rust implementation of the SSC audio encoder for Linux. Both nati
 | Mode | Stereo input | Frame duration | Offline reference checks |
 | --- | --- | ---: | ---: |
 | SSC HiFi and fixed modes | 48 kHz, 24-bit | 18 ms | 9,184 packets |
-| Experimental SSC UHQ2 | 96 kHz, 24-bit | 9 ms | 5,888 packets |
+| Experimental SSC UHQ2 | 96 kHz, 24-bit | 9 ms | 17,664 fixed-rate packets |
 
 ## PipeWire on NixOS (experimental)
 
@@ -24,6 +24,7 @@ let
     inherit pkgs src;
     device = "00:11:22:33:44:55";
     useUHQ2 = false;
+    adaptiveUHQ2 = false;
   };
 in {
   services.pipewire.package = ssc.package;
@@ -35,6 +36,20 @@ in {
 ```
 
 The selected device defaults to adaptive 48 kHz HiFi. Set `useUHQ2 = true` to request 96 kHz at 584 kbps on a compatible endpoint. Rebuild, reconnect and inspect the sink rate and helper arguments. An explicit negotiation rejection triggers one HiFi retry. A transport MTU below 672 bytes prevents UHQ2 initialization. Disable UHQ2 and rebuild for HiFi if playback fails. Other SSC devices retain the upstream legacy path, which requires a separately supplied vendor library and QEMU. No vendor binary is bundled.
+
+### Adaptive UHQ2 (opt-in)
+
+Enable both `useUHQ2` and `adaptiveUHQ2` on the selected device. To return to fixed 584 kbps, set only `adaptiveUHQ2 = false;` and rebuild. All modes retain the 96 kHz clock and a single encoder history.
+
+| Nominal kbps | SSC bytes | With RTP |
+| ---: | ---: | ---: |
+| 584 | 660 | 672 |
+| 291 | 330 | 342 |
+| 152 | 174 | 186 |
+
+The helper starts at 584 kbps. It steps down after 12 consecutive readings of at least four current RTP packets waiting for transmission (108 ms), and steps up after 112 readings of at most one packet (1.008 s). Intermediate or missing samples reset the counters. Without queue feedback it holds its current rate. Each change reports the rates and queue size on stderr. These are experimental host-side thresholds. Queue depth does not directly measure RF quality or receiver loss. Validate transitions on the target earbuds before relying on the feature.
+
+The framed helper accepts `96000 2 24 adaptive`. Insert the previous unsent byte count as a little-endian u32 after the pair count, using 0xffffffff for unknown. Read each output size before its packet. Fixed-rate commands accept `584000`, `291000` or `152000` without the queue field. Raw mode stays fixed at 584 kbps. Rust callers can use `Encoder::encode_at` with the selected bitrate and a 660-byte buffer.
 
 ## Encode UHQ2 locally
 

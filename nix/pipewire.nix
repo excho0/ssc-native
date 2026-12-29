@@ -1,5 +1,5 @@
 # Import from a pinned source tree. Keep the device address in the host config.
-{ pkgs, src, device, useNativeSSC ? true, useUHQ2 ? false }:
+{ pkgs, src, device, useNativeSSC ? true, useUHQ2 ? false, adaptiveUHQ2 ? false }:
 let
   inherit (pkgs) lib;
   openSSC = builtins.fetchTarball {
@@ -55,7 +55,7 @@ sscenc_encoder *sscenc_create(const sscenc_config *cfg)' \
           --replace-fail 'write_full(enc->blob_in, pcm, pcm_bytes) < 0)' \
           '(enc->cfg.adaptive && write_full(enc->blob_in, &queued, sizeof(queued)) < 0) ||
         write_full(enc->blob_in, pcm, pcm_bytes) < 0)' \
-          --replace-fail 'channels, bits, bitrate, (char *)NULL);' 'channels, bits, enc->cfg.adaptive ? "hifi" : bitrate, (char *)NULL);' \
+          --replace-fail 'channels, bits, bitrate, (char *)NULL);' 'channels, bits, enc->cfg.adaptive ? (enc->cfg.sample_rate == 96000 ? "adaptive" : "hifi") : bitrate, (char *)NULL);' \
           --replace-fail 'execl(SSCENC_BLOB_HELPER, SSCENC_BLOB_HELPER,' \
           'const char *helper = enc->cfg.native ? "${nativeSSC}/bin/ssc-native-helper" : SSCENC_BLOB_HELPER;
         execl(helper, helper,'
@@ -154,13 +154,17 @@ static bool codec_switch_configure_a2dp' \
           'if (uhq && (!native || mtu < sizeof(struct rtp_header) + 660))
                goto fail;
            if (native && mtu < sizeof(struct rtp_header) + 484)' \
+          --replace-fail 'this->enc = sscenc_create(&this->cfg);' \
+          'if (uhq)
+               this->cfg.adaptive = native && spa_streq(getenv("SSC_UHQ2_ADAPTIVE"), "1");
+           this->enc = sscenc_create(&this->cfg);' \
           --replace-fail 'native ? (high ? 229000 : 192000) : profile->bitrate' \
           'uhq ? 584000 : native ? (high ? 229000 : 192000) : profile->bitrate'
         substituteInPlace sscenc/encoder.c \
           --replace-fail 'sample_rate != 44100 && sample_rate != 48000)' \
           'sample_rate != 44100 && sample_rate != 48000 && !(sample_rate == 96000 && channels == 2 && bitrate == 584000))' \
           --replace-fail 'cfg->sample_rate != 44100 && cfg->sample_rate != 48000)' \
-          'cfg->sample_rate != 44100 && cfg->sample_rate != 48000 && !(cfg->native && !cfg->adaptive && cfg->sample_rate == 96000 && cfg->channels == 2 && cfg->bitrate == 584000))' \
+          'cfg->sample_rate != 44100 && cfg->sample_rate != 48000 && !(cfg->native && cfg->sample_rate == 96000 && cfg->channels == 2 && cfg->bitrate == 584000))' \
           --replace-fail 'rate = budget_rate(cfg->sample_rate);' \
           'if (cfg->sample_rate == 96000 && cfg->bitrate == 584000 && frame_samples == SSCENC_FRAME_SAMPLES)
         return 660;
@@ -177,6 +181,8 @@ static bool codec_switch_configure_a2dp' \
     SSC_NATIVE_DEVICE = device;
   } // lib.optionalAttrs (useNativeSSC && useUHQ2) {
     SSC_UHQ2 = "1";
+  } // lib.optionalAttrs (useNativeSSC && useUHQ2 && adaptiveUHQ2) {
+    SSC_UHQ2_ADAPTIVE = "1";
   };
 in {
   package = sscPipeWire;

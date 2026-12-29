@@ -73,7 +73,18 @@ pub fn headroom(bins: &mut [i32; 864], rate: u32) -> Option<()> {
                 scale(x, gain);
             }
         }
-        584000 if super::mode::UHQ => {
+        152000 if super::mode::UHQ => {
+            for x in &mut bins[288..313] {
+                scale(x, 30920);
+            }
+            for x in &mut bins[313..350] {
+                scale(x, 30750);
+            }
+            for x in &mut bins[350..] {
+                scale(x, 30620);
+            }
+        }
+        291000 | 584000 if super::mode::UHQ => {
             for x in &mut bins[288..313] {
                 scale(x, 30920);
             }

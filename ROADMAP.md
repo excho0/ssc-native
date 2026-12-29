@@ -22,6 +22,7 @@ The goal is reliable SSC playback on Linux. We verify the encoder, Bluetooth tra
 ## [v0.3 · Hardware validation](https://github.com/excho0/ssc-native/milestone/3)
 
 - [ ] [Verify receiver behavior](https://github.com/excho0/ssc-native/issues/5) with matched-volume listening and sanitized transport measurements.
+- [x] Implement opt-in UHQ2 queue feedback and compare continuous rate changes against the offline reference.
 - [ ] [Evaluate adaptive UHQ2](https://github.com/excho0/ssc-native/issues/6) at 584, 291 and 152 kbps and measure recovery under congestion.
 
 **Exit criteria** include a published test matrix with firmware, negotiated mode, sustained playback, packet loss and latency results. Mark unverified devices explicitly.

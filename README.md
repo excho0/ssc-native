@@ -10,7 +10,31 @@ An independent Rust implementation of the SSC audio encoder for Linux. Both nati
 | SSC HiFi and fixed modes | 48 kHz, 24-bit | 18 ms | 9,184 packets |
 | Experimental SSC UHQ2 | 96 kHz, 24-bit | 9 ms | 5,888 packets |
 
-**UHQ2 is an offline encoder.** Bluetooth negotiation and playback on earbuds remain unverified. Running the programs does not register a Bluetooth endpoint or change system audio settings.
+## PipeWire on NixOS (experimental)
+
+The [optional integration](nix/pipewire.nix) builds both Rust helpers together and patches the OpenSSC PipeWire package. It targets PipeWire 1.6.5. The standalone helpers do not change system settings. Keep your device address in your own host configuration.
+
+In a NixOS module, pass a pinned checkout of this repository as `src` (for example, a flake input with `flake = false`). Replace the example device address with your Bluetooth address.
+
+```nix
+{ pkgs, inputs, ... }:
+let
+  src = inputs.ssc-native.outPath;
+  ssc = import (src + "/nix/pipewire.nix") {
+    inherit pkgs src;
+    device = "00:11:22:33:44:55";
+    useUHQ2 = false;
+  };
+in {
+  services.pipewire.package = ssc.package;
+  services.pipewire.wireplumber.package = pkgs.wireplumber.override { pipewire = ssc.package; };
+  systemd.user.services.pipewire.environment = ssc.environment;
+  systemd.user.services.pipewire-pulse.environment = ssc.environment;
+  systemd.user.services.wireplumber.environment = ssc.environment;
+}
+```
+
+The selected device defaults to adaptive 48 kHz HiFi. Set `useUHQ2 = true` to request 96 kHz at 584 kbps on a compatible endpoint. Rebuild, reconnect and inspect the sink rate and helper arguments. An explicit negotiation rejection triggers one HiFi retry. A transport MTU below 672 bytes prevents UHQ2 initialization. Disable UHQ2 and rebuild for HiFi if playback fails. Other SSC devices retain the upstream legacy path, which requires a separately supplied vendor library and QEMU. No vendor binary is bundled.
 
 ## Encode UHQ2 locally
 

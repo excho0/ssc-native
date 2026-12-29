@@ -1,0 +1,24 @@
+[package]
+name = "libssc-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Native 48 kHz stereo SSC encoder and offline differential testing"
+
+[lib]
+name = "ssc_native"
+
+[[bin]]
+name = "ssc-lab"
+path = "lab/main.rs"
+
+[[bin]]
+name = "ssc-native-helper"
+path = "lab/native_helper.rs"
+
+[profile.release]
+overflow-checks = true
+
+[[bin]]
+name = "ssc-uhq2-helper"
+path = "lab/uhq_helper.rs"

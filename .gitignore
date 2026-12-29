@@ -1,0 +1,17 @@
+/target/
+/result*
+/.local/
+/.re/
+.env*
+*.so*
+*.bin
+*.pcm
+*.raw
+*.wav
+*.ssc
+*.asm
+*.dump
+*.log
+core
+core.*
+*.core

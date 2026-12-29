@@ -1,0 +1,28 @@
+name: Native Rust
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Match the Nix development toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
+      - name: Check formatting
+        run: |
+          cargo +1.95.0 fmt --check
+          rustfmt +1.95.0 --edition 2024 --check lab/probe.rs
+      - name: Lint all targets
+        run: cargo +1.95.0 clippy --locked --all-targets -- -D warnings
+      - name: Run native tests
+        run: cargo +1.95.0 test --locked
